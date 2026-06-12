@@ -1,0 +1,1512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Survival Island</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a1f0a;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;font-family:'Courier New',monospace;color:#e8d8a0;overflow:hidden}
+#gameWrapper{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px}
+#hud{width:100%;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;background:rgba(5,12,5,0.92);border:2px solid #3a6a1a;border-radius:4px;font-size:11px;gap:8px;flex-wrap:wrap}
+#hudLeft,#hudRight,#hudCenter{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.hudLabel{color:#6a9a3a;font-size:9px;text-transform:uppercase;letter-spacing:1px}
+#healthBar{width:100px;height:10px;background:#1e0808;border:1px solid #5a2a1a;border-radius:2px;overflow:hidden}
+#healthFill{height:100%;background:#55cc33;transition:width .2s,background .2s}
+#shieldBar{width:70px;height:10px;background:#08081e;border:1px solid #1a2a5a;border-radius:2px;overflow:hidden;display:none}
+#shieldFill{height:100%;background:#55aaff}
+#expBar{width:80px;height:6px;background:#0e0e04;border:1px solid #3a3a0a;border-radius:2px;overflow:hidden}
+#expFill{height:100%;background:#ddcc22}
+/* Stamina pips */
+#staminaPips{display:flex;gap:2px;align-items:center}
+.sPip{width:10px;height:10px;border-radius:2px;border:1px solid #4a7a1a;background:#1a2a0a;transition:background .15s}
+.sPip.full{background:#88ee44}
+.sPip.empty{background:#1a2a0a}
+#canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;border:3px solid #3a6a1a;border-radius:3px;cursor:none}
+/* ── GBA-style overlay ── */
+#overlay{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:10;border-radius:6px;overflow:hidden}
+#overlay canvas{display:block;image-rendering:pixelated}
+/* ── In-game HUD overlay (levelup/escape) ── */
+#msgBox{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(4,10,4,0.97);border:2px solid #3a7a1a;border-radius:6px;padding:20px 28px;text-align:center;z-index:10;min-width:300px;max-width:370px;display:none}
+#msgBox h2{font-size:16px;color:#aadd66;margin-bottom:8px}
+#msgBox p{font-size:11px;color:#7a9a5a;margin-bottom:12px;line-height:1.6}
+.btn{background:#0e2a06;color:#88ee55;border:1px solid #3a9a1a;padding:8px 18px;border-radius:3px;font-family:'Courier New',monospace;font-size:12px;cursor:pointer;margin:3px;transition:background .15s}
+.btn:hover{background:#1a4a10}
+.btn.choice{min-width:110px;padding:10px 10px;font-size:11px;vertical-align:top}
+.btn.choice .ct{font-size:13px;color:#ccffaa;display:block;margin-bottom:2px}
+.btn.choice .cd{font-size:10px;color:#5a8a4a;display:block}
+.btn.disabled{opacity:0.4;cursor:default}
+#statsBox{margin:6px 0;font-size:11px;line-height:1.9}
+#statsBox span{color:#aaeeaa}
+#controls{font-size:10px;color:#3a5a2a;margin-top:3px}
+#diffIndicator{font-size:10px;color:#cc9922;font-weight:bold}
+#trapNotice{position:absolute;bottom:60px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.82);border:1px solid #cc6622;border-radius:4px;padding:4px 12px;font-size:11px;color:#ffcc66;pointer-events:none;opacity:0;transition:opacity .3s;z-index:9}
+#swordNotice{position:absolute;bottom:80px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.82);border:1px solid #88ccff;border-radius:4px;padding:4px 12px;font-size:11px;color:#88ddff;pointer-events:none;opacity:0;transition:opacity .3s;z-index:9}
+</style>
+</head>
+<body>
+<div id="gameWrapper">
+  <div id="hud">
+    <div id="hudLeft">
+      <div><div class="hudLabel">HP</div><div id="healthBar"><div id="healthFill"></div></div></div>
+      <div><div class="hudLabel">Shield</div><div id="shieldBar"><div id="shieldFill"></div></div></div>
+      <div style="font-size:10px"><span id="hpText">100/100</span></div>
+    </div>
+    <div id="hudCenter">
+      <div>
+        <div class="hudLabel">Stamina</div>
+        <div id="staminaPips"></div>
+      </div>
+      <div><div class="hudLabel">EXP</div><div id="expBar"><div id="expFill"></div></div></div>
+      <div style="font-size:10px">Lv<span id="levelText">1</span></div>
+      <div style="font-size:10px">🏃<span id="escapesText">0</span></div>
+      <div id="diffIndicator"></div>
+    </div>
+    <div id="hudRight">
+      <div style="font-size:10px">🗺<span id="gridText">30×30</span></div>
+      <div style="font-size:10px">⏱<span id="timerText">0.0s</span></div>
+    </div>
+  </div>
+  <canvas id="canvas"></canvas>
+  <div id="overlay"><canvas id="menuCanvas"></canvas></div>
+  <div id="msgBox"><div id="msgContent"></div></div>
+  <div id="trapNotice"></div>
+  <div id="swordNotice"></div>
+  <div id="controls">WASD / Arrow keys · Reach the 🚤 boat · Watch for traps</div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════════════════
+const BASE_GRID=30,GRID_STEP=5,MAX_EXPANSIONS=3;
+const EMPTY=0,WALL=1,EXIT=2;
+const TRAP_LOG=3,TRAP_VINE=4,TRAP_SPIKE=5;
+
+// ═══════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════
+let state={
+  gridSize:BASE_GRID,expansions:0,consecutiveEscapes:0,totalEscapes:0,
+  level:1,exp:0,expToNext:100,
+  maxHp:100,hp:100,hpUpgrades:0,
+  shield:0,maxShield:0,hasShield:false,
+  maxStamina:5,stamina:5,staminaRegen:0,staminaIdle:0, hpUpgradesMax:10,
+  staminaUpgrades:0,staminaMax:10,
+  running:false,timer:0,timerInterval:null,
+  invincible:false,invincibleTimer:0,
+  bound:false,boundTimer:0,
+  hasSword:false,swordReady:false,
+  maze:[],wallMeta:[],traps:[],sword:null,
+  player:{x:1,y:1,facing:'r'},
+  exit:{x:0,y:0},animals:[],
+  phase:'menu',moved:false,
+};
+
+// ═══════════════════════════════════════════════════════
+//  UTILITY
+// ═══════════════════════════════════════════════════════
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=0|Math.random()*(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+
+// ═══════════════════════════════════════════════════════
+//  DIFFICULTY
+// ═══════════════════════════════════════════════════════
+function getDiff(){return Math.min(1,state.consecutiveEscapes/12)}
+function diffLabel(){
+  const d=getDiff();
+  if(d<0.2)return'🟢 Peaceful';if(d<0.4)return'🟡 Stalked';
+  if(d<0.65)return'🟠 Hunted';if(d<0.85)return'🔴 Danger';return'💀 Deadly';
+}
+function animalCount(){return Math.round(2+getDiff()*5)}
+function animalSpeed(){return 0.55}
+function animalAggression(){return 0.05+getDiff()*0.25}
+function trapCount(){return Math.round(getDiff()*14)+6} // 6 at start → 20 at max
+
+// ═══════════════════════════════════════════════════════
+//  MAZE GENERATION
+// ═══════════════════════════════════════════════════════
+function generateMaze(size){
+  const grid=Array.from({length:size},()=>Array(size).fill(WALL));
+  function carve(x,y){
+    const dirs=shuffle([[0,-2],[0,2],[-2,0],[2,0]]);
+    for(const[dx,dy]of dirs){
+      const nx=x+dx,ny=y+dy;
+      if(nx>0&&ny>0&&nx<size-1&&ny<size-1&&grid[ny][nx]===WALL){
+        grid[y+dy/2][x+dx/2]=EMPTY;grid[ny][nx]=EMPTY;carve(nx,ny);
+      }
+    }
+  }
+  grid[1][1]=EMPTY;carve(1,1);
+
+  // Extra passages for wide branching
+  for(let y=1;y<size-1;y++){
+    for(let x=1;x<size-1;x++){
+      if(grid[y][x]===WALL){
+        const open=[[0,1],[1,0],[0,-1],[-1,0]].filter(([dx,dy])=>
+          x+dx>0&&y+dy>0&&x+dx<size-1&&y+dy<size-1&&grid[y+dy][x+dx]===EMPTY);
+        if(open.length>=2&&Math.random()<0.30)grid[y][x]=EMPTY;
+      }
+    }
+  }
+
+  // Anti-corner: every open cell gets ≥2 open neighbours
+  function openN(x,y){
+    return[[0,1],[1,0],[0,-1],[-1,0]].filter(([dx,dy])=>{
+      const nx=x+dx,ny=y+dy;
+      return nx>=0&&ny>=0&&nx<size&&ny<size&&grid[ny][nx]===EMPTY;
+    });
+  }
+  let changed=true;
+  while(changed){
+    changed=false;
+    for(let y=1;y<size-1;y++){
+      for(let x=1;x<size-1;x++){
+        if(grid[y][x]!==EMPTY)continue;
+        if(openN(x,y).length<2){
+          const cands=[[0,1],[1,0],[0,-1],[-1,0]].filter(([dx,dy])=>{
+            const nx=x+dx,ny=y+dy;
+            return nx>0&&ny>0&&nx<size-1&&ny<size-1&&grid[ny][nx]===WALL;
+          });
+          if(cands.length>0){const[dx,dy]=cands[0|Math.random()*cands.length];grid[y+dy][x+dx]=EMPTY;changed=true;}
+        }
+      }
+    }
+  }
+
+  // Place exit (far corner, single entry)
+  const dist=bfs(grid,1,1,size);
+  let maxD=-1,ex=0,ey=0;
+  for(let y=size-2;y>size/2;y--)
+    for(let x=size-2;x>size/2;x--)
+      if(grid[y][x]===EMPTY&&dist[y][x]>maxD){maxD=dist[y][x];ex=x;ey=y;}
+
+  // Fix: if no exit found (can happen after anti-corner), pick any far empty cell
+  if(ex===0&&ey===0){
+    for(let y=size-2;y>=1;y--)
+      for(let x=size-2;x>=1;x--)
+        if(grid[y][x]===EMPTY&&dist[y][x]>maxD){maxD=dist[y][x];ex=x;ey=y;}
+  }
+
+  const nb=[[0,1],[1,0],[0,-1],[-1,0]];
+  let opens=nb.filter(([dx,dy])=>grid[ey+dy]?.[ex+dx]===EMPTY);
+  let safety=0;
+  while(opens.length>1&&safety++<20){
+    const[dx,dy]=opens[0|Math.random()*opens.length];
+    if(ey+dy>0&&ey+dy<size-1&&ex+dx>0&&ex+dx<size-1)grid[ey+dy][ex+dx]=WALL;
+    opens=nb.filter(([dx2,dy2])=>grid[ey+dy2]?.[ex+dx2]===EMPTY);
+    if(opens.length===0){grid[ey+nb[0][1]][ex+nb[0][0]]=EMPTY;break;}
+  }
+  grid[ey][ex]=EXIT;
+
+  // Wall metadata: 1=tree cluster, 2=river
+  // Rivers form connected bands by seeding then flood-filling
+  const wallMeta=Array.from({length:size},()=>Array(size).fill(0));
+  // Seed river "spines" — horizontal or vertical runs of wall cells
+  const riverSeeds=[];
+  for(let y=0;y<size;y++)
+    for(let x=0;x<size;x++)
+      if(grid[y][x]===WALL&&Math.random()<0.06)riverSeeds.push([x,y]);
+  // BFS-expand rivers from seeds through adjacent wall cells
+  const riverSet=new Set();
+  for(const[sx,sy]of riverSeeds){
+    const key=sy*size+sx;
+    if(riverSet.has(key))continue;
+    riverSet.add(key);
+    const q=[[sx,sy]];
+    while(q.length){
+      const[cx,cy]=q.shift();
+      for(const[dx,dy]of[[0,1],[1,0],[0,-1],[-1,0]]){
+        const nx=cx+dx,ny=cy+dy;
+        if(nx<0||ny<0||nx>=size||ny>=size)continue;
+        if(grid[ny][nx]!==WALL)continue;
+        const k=ny*size+nx;
+        if(riverSet.has(k))continue;
+        if(Math.random()<0.55){riverSet.add(k);q.push([nx,ny]);}
+      }
+    }
+  }
+  for(let y=0;y<size;y++)
+    for(let x=0;x<size;x++)
+      if(grid[y][x]===WALL)wallMeta[y][x]=riverSet.has(y*size+x)?2:1;
+
+  return{grid,exit:{x:ex,y:ey},wallMeta};
+}
+
+function bfs(grid,sx,sy,size){
+  const dist=Array.from({length:size},()=>Array(size).fill(-1));
+  const q=[[sx,sy]];dist[sy][sx]=0;
+  while(q.length){
+    const[x,y]=q.shift();
+    for(const[dx,dy]of[[0,1],[1,0],[0,-1],[-1,0]]){
+      const nx=x+dx,ny=y+dy;
+      if(nx>=0&&ny>=0&&nx<size&&ny<size&&dist[ny][nx]===-1&&grid[ny][nx]!==WALL){
+        dist[ny][nx]=dist[y][x]+1;q.push([nx,ny]);
+      }
+    }
+  }
+  return dist;
+}
+
+function pathfind(grid,sx,sy,tx,ty,size){
+  if(sx===tx&&sy===ty)return[];
+  const dist=bfs(grid,tx,ty,size);
+  if(dist[sy][sx]===-1)return[];
+  const path=[];let cx=sx,cy=sy;
+  while(cx!==tx||cy!==ty){
+    const best=[[0,1],[1,0],[0,-1],[-1,0]]
+      .map(([dx,dy])=>({x:cx+dx,y:cy+dy,d:dist[cy+dy]?.[cx+dx]??Infinity}))
+      .filter(n=>n.x>=0&&n.y>=0&&n.x<size&&n.y<size&&dist[n.y][n.x]!==-1)
+      .sort((a,b)=>a.d-b.d)[0];
+    if(!best||best.d>=dist[cy][cx])break;
+    path.push({x:best.x,y:best.y});cx=best.x;cy=best.y;
+  }
+  return path;
+}
+
+// ═══════════════════════════════════════════════════════
+//  TRAP PLACEMENT
+// ═══════════════════════════════════════════════════════
+function placeTrapsSword(grid,playerPos,exitPos,size){
+  const count=trapCount();
+  const empties=[];
+  for(let y=0;y<size;y++)
+    for(let x=0;x<size;x++){
+      const d=Math.abs(x-playerPos.x)+Math.abs(y-playerPos.y);
+      const de=Math.abs(x-exitPos.x)+Math.abs(y-exitPos.y);
+      if(grid[y][x]===EMPTY&&d>4&&de>2)empties.push({x,y});
+    }
+  shuffle(empties);
+  const traps=[];
+  const TYPES=[TRAP_LOG,TRAP_VINE,TRAP_SPIKE];
+  for(let i=0;i<Math.min(count,empties.length-1);i++){
+    const type=TYPES[i%TYPES.length];
+    traps.push({x:empties[i].x,y:empties[i].y,type,active:true});
+  }
+  // Place sword in a mid-distance cell
+  const swordCandidates=empties.slice(count,count+30).filter(e=>
+    Math.abs(e.x-playerPos.x)+Math.abs(e.y-playerPos.y)>6);
+  const sword=swordCandidates.length>0?swordCandidates[0]:null;
+  return{traps,sword};
+}
+
+// ═══════════════════════════════════════════════════════
+//  ANIMAL SPAWNING
+// ═══════════════════════════════════════════════════════
+const ANIMAL_TYPES=['tiger','lion','crocodile','boar','snake'];
+function spawnAnimals(grid,playerPos,trapsList,size){
+  const count=animalCount();const spd=animalSpeed();
+  const trapSet=new Set(trapsList.map(t=>`${t.x},${t.y}`));
+  const empties=[];
+  for(let y=0;y<size;y++)
+    for(let x=0;x<size;x++)
+      if(grid[y][x]===EMPTY&&Math.abs(x-playerPos.x)+Math.abs(y-playerPos.y)>10&&!trapSet.has(`${x},${y}`))
+        empties.push({x,y});
+  shuffle(empties);
+  const animals=[];
+  for(let i=0;i<Math.min(count,empties.length);i++){
+    animals.push({
+      x:empties[i].x,y:empties[i].y,
+      type:ANIMAL_TYPES[i%ANIMAL_TYPES.length],
+      path:[],moveTimer:0,moveDelay:spd,
+      state:'hunt',waitTimer:0,waitDuration:0,
+      pounceTimer:0,
+      posHistory:[],        // ring buffer of last 6 player positions
+      lastPlayerPos:null,
+      animOffset:Math.random()*Math.PI*2,
+      role:i<2?'flanker':'chaser',dead:false,
+      encircleSlot:i,       // which approach quadrant this animal owns
+      lastRecomputePos:null,// recompute path only when player moves meaningfully
+    });
+  }
+  return animals;
+}
+
+// ═══════════════════════════════════════════════════════
+//  GAME FLOW
+// ═══════════════════════════════════════════════════════
+function startLevel(){
+  const size=state.gridSize;
+  const{grid,exit,wallMeta}=generateMaze(size);
+  const{traps,sword}=placeTrapsSword(grid,{x:1,y:1},exit,size);
+  state.maze=grid;state.exit=exit;state.wallMeta=wallMeta;
+  state.traps=traps;state.sword=sword;
+  state.player={x:1,y:1,facing:'r'};
+  state.animals=spawnAnimals(grid,state.player,traps,size);
+  state.timer=0;state.invincible=false;state.invincibleTimer=0;
+  state.bound=false;state.boundTimer=0;
+  state.hasSword=false;state.swordReady=false;
+  state.stamina=state.maxStamina;state.staminaRegen=0;state.staminaIdle=0;
+  state.moved=false;state._playerHistory=[];state.running=true;
+  if(state.timerInterval)clearInterval(state.timerInterval);
+  state.timerInterval=setInterval(()=>{if(state.running)state.timer+=0.1;},100);
+  hideMsg();hideOverlay();resizeCanvas();updateHUD();
+}
+
+function resizeCanvas(){
+  const size=state.gridSize;
+  const maxW=Math.min(window.innerWidth-20,680);
+  const maxH=Math.min(window.innerHeight-120,680);
+  const T=Math.max(1,Math.floor(Math.min(maxW/size,maxH/size)));
+  canvas.width=size*T;canvas.height=size*T;canvas._tile=T;
+}
+
+function updateHUD(){
+  document.getElementById('healthFill').style.width=(state.hp/state.maxHp*100)+'%';
+  document.getElementById('healthFill').style.background=state.hp>60?'#55cc33':state.hp>30?'#ddaa22':'#dd3322';
+  document.getElementById('hpText').textContent=Math.ceil(state.hp)+'/'+state.maxHp;
+  const sb=document.getElementById('shieldBar');
+  if(state.hasShield){sb.style.display='block';document.getElementById('shieldFill').style.width=(state.shield/state.maxShield*100)+'%';}
+  else sb.style.display='none';
+  document.getElementById('expFill').style.width=(state.exp/state.expToNext*100)+'%';
+  document.getElementById('levelText').textContent=state.level;
+  document.getElementById('escapesText').textContent=state.totalEscapes;
+  document.getElementById('gridText').textContent=state.gridSize+'×'+state.gridSize;
+  document.getElementById('timerText').textContent=state.timer.toFixed(1)+'s';
+  document.getElementById('diffIndicator').textContent=diffLabel();
+  // Stamina pips
+  const pipsEl=document.getElementById('staminaPips');
+  pipsEl.innerHTML='';
+  for(let i=0;i<state.maxStamina;i++){
+    const d=document.createElement('div');
+    d.className='sPip '+(i<state.stamina?'full':'empty');
+    pipsEl.appendChild(d);
+  }
+}
+
+function showMsg(html){
+  const mb=document.getElementById('msgBox');
+  mb.style.display='block';
+  document.getElementById('msgContent').innerHTML=html;
+}
+function hideMsg(){document.getElementById('msgBox').style.display='none';}
+function showOverlay(){document.getElementById('overlay').style.display='block';}
+function hideOverlay(){document.getElementById('overlay').style.display='none';}
+
+let trapNoticeTm=0,swordNoticeTm=0;
+function showTrapNotice(txt){
+  const el=document.getElementById('trapNotice');
+  el.textContent=txt;el.style.opacity='1';
+  clearTimeout(trapNoticeTm);
+  trapNoticeTm=setTimeout(()=>el.style.opacity='0',2000);
+}
+function showSwordNotice(txt){
+  const el=document.getElementById('swordNotice');
+  el.textContent=txt;el.style.opacity='1';
+  clearTimeout(swordNoticeTm);
+  swordNoticeTm=setTimeout(()=>el.style.opacity='0',2500);
+}
+
+function onEscape(){
+  state.running=false;
+  if(state.timerInterval)clearInterval(state.timerInterval);
+  state.totalEscapes++;state.consecutiveEscapes++;
+  if(state.consecutiveEscapes%5===0&&state.expansions<MAX_EXPANSIONS){
+    state.gridSize+=GRID_STEP;state.expansions++;
+  }
+  const baseExp=80,timeBonus=Math.max(0,120-state.timer);
+  const gained=Math.round(baseExp+timeBonus);
+  state.exp+=gained;
+  let leveled=false;
+  while(state.exp>=state.expToNext){state.exp-=state.expToNext;state.level++;state.expToNext=Math.round(state.expToNext*1.4);leveled=true;}
+  if(leveled){state.phase='levelup';showLevelUpChoice(gained);}
+  else showEscapeScreen(gained);
+}
+
+function showEscapeScreen(gained){
+  state.phase='escaped';
+  showMsg(`
+    <h2>🚤 Escaped!</h2>
+    <div id="statsBox">Time: <span>${state.timer.toFixed(1)}s</span><br>EXP: <span>+${gained}</span><br>Escapes: <span>${state.totalEscapes}</span><br>Grid: <span>${state.gridSize}×${state.gridSize}</span></div>
+    <button class="btn" onclick="continueGame()">▶ Next Island</button>
+    <button class="btn" onclick="showMenuScreen()">Menu</button>
+  `);
+}
+
+function showLevelUpChoice(eg){
+  const hpMaxed=state.hpUpgrades>=state.hpUpgradesMax;
+  const stMaxed=state.staminaUpgrades>=state.staminaMax;
+  const shieldDesc=state.hasShield?'Recharge +20':'Add 50 shield';
+  const hpCls='btn choice'+(hpMaxed?' disabled':'');
+  const stCls='btn choice'+(stMaxed?' disabled':'');
+  const hpSub=hpMaxed?'MAXED':'Full heal';
+  const stSub=stMaxed?'MAXED':'(max '+state.staminaMax+')';
+  const html=
+    '<h2>Level Up! Lv'+state.level+'</h2>'+
+    '<p>+'+eg+' EXP &middot; Choose your upgrade:</p>'+
+    '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'+
+      '<button class="'+hpCls+'" data-up="hp">'+
+        '<span class="ct">&#10084; More HP</span>'+
+        '<span class="cd">+10 max HP<br>'+hpSub+'</span>'+
+      '</button>'+
+      '<button class="btn choice" data-up="shield">'+
+        '<span class="ct">&#128737; Shield</span>'+
+        '<span class="cd">'+shieldDesc+'<br>Absorbs hits first</span>'+
+      '</button>'+
+      '<button class="'+stCls+'" data-up="stamina">'+
+        '<span class="ct">&#9889; Stamina</span>'+
+        '<span class="cd">+1 max stamina<br>'+stSub+'</span>'+
+      '</button>'+
+    '</div>';
+  showMsg(html);
+  document.querySelectorAll('[data-up]').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      if(!btn.classList.contains('disabled')) chooseLevelUp(btn.getAttribute('data-up'));
+    });
+  });
+}
+
+function chooseLevelUp(c){
+  if(c==='hp'&&state.hpUpgrades<state.hpUpgradesMax){
+    state.hpUpgrades++;state.maxHp+=10;state.hp=state.maxHp;
+  } else if(c==='shield'){
+    if(!state.hasShield){state.hasShield=true;state.maxShield=50;state.shield=50;}
+    else{state.maxShield+=20;state.shield=state.maxShield;}
+  } else if(c==='stamina'&&state.staminaUpgrades<state.staminaMax){
+    state.staminaUpgrades++;state.maxStamina++;state.stamina=state.maxStamina;
+  }
+  updateHUD();showEscapeScreen(0);
+}
+
+function continueGame(){
+  state.hp=Math.min(state.maxHp,state.hp+20);
+  state.stamina=state.maxStamina;
+  state.phase='playing';startLevel();
+}
+
+function onDeath(){
+  state.running=false;
+  if(state.timerInterval)clearInterval(state.timerInterval);
+  state.consecutiveEscapes=0;state.phase='dead';
+  showMsg(`
+    <h2 style="color:#ee5544">💀 Caught!</h2>
+    <p>The island claimed you...<br>Total escapes: ${state.totalEscapes}</p>
+    <button class="btn" onclick="newGame()">▶ Try Again</button>
+    <button class="btn" onclick="showMenuScreen()">Menu</button>
+  `);
+}
+
+function takeDamage(amount){
+  if(state.invincible)return;
+  state.invincible=true;state.invincibleTimer=1.5;
+  if(state.hasShield&&state.shield>0){const ab=Math.min(state.shield,amount);state.shield-=ab;amount-=ab;}
+  state.hp-=amount;
+  if(state.hp<=0){state.hp=0;updateHUD();onDeath();}else updateHUD();
+}
+
+function newGame(){
+  Object.assign(state,{
+    gridSize:BASE_GRID,expansions:0,consecutiveEscapes:0,totalEscapes:0,
+    level:1,exp:0,expToNext:100,maxHp:100,hp:100,hpUpgrades:0,
+    shield:0,maxShield:0,hasShield:false,
+    maxStamina:5,stamina:5,staminaUpgrades:0,
+    hasSword:false,swordReady:false,phase:'playing',
+  });
+  startLevel();
+}
+
+// ═══════════════════════════════════════════════════════
+//  STAMINA SYSTEM
+// ═══════════════════════════════════════════════════════
+function useStamina(amount){
+  if(state.stamina<amount)return false;
+  state.stamina-=amount;state.staminaIdle=0;updateHUD();return true;
+}
+
+function updateStamina(dt){
+  if(!state.running)return;
+  if(!state.moved){
+    state.staminaIdle+=dt;
+    if(state.staminaIdle>=0.5&&state.stamina<state.maxStamina){
+      state.stamina=Math.min(state.maxStamina,state.stamina+1);
+      state.staminaIdle=0;updateHUD();
+    }
+  } else {
+    state.staminaIdle=0;
+  }
+  state.moved=false;
+}
+
+// ═══════════════════════════════════════════════════════
+//  AI UPDATE
+// ═══════════════════════════════════════════════════════
+// ====================================================
+//  AI UPDATE
+// ====================================================
+// Helper: average velocity over posHistory
+
+// ════════════════════════════════════════════════════════════
+//  MINI MLP — pure JS, no libraries
+//  Architecture: 8 inputs → 12 → 8 → 4 outputs
+//  Trained online with backprop after every animal move.
+//  Learning rate: 0.05
+// ════════════════════════════════════════════════════════════
+
+const MLP_LR = 0.05; // learning rate
+
+function mlpCreate() {
+  // Xavier initialisation for each layer
+  function xavier(fanIn, fanOut) {
+    const scale = Math.sqrt(2 / (fanIn + fanOut));
+    return Array.from({length: fanOut}, () =>
+      Array.from({length: fanIn}, () => (Math.random()*2-1)*scale)
+    );
+  }
+  function zeroVec(n){ return Array(n).fill(0); }
+  return {
+    // Weights [outNeurons][inNeurons], biases [outNeurons]
+    W1: xavier(8,12), b1: zeroVec(12),
+    W2: xavier(12,8), b2: zeroVec(8),
+    W3: xavier(8,4),  b3: zeroVec(4),
+    // Cache last forward pass for backprop
+    _cache: null,
+  };
+}
+
+function relu(x){ return x>0?x:0; }
+function reluD(x){ return x>0?1:0; }
+
+function mlpForward(net, inp) {
+  // Layer 1
+  const z1 = net.W1.map((row,j) => row.reduce((s,w,i)=>s+w*inp[i],0) + net.b1[j]);
+  const a1 = z1.map(relu);
+  // Layer 2
+  const z2 = net.W2.map((row,j) => row.reduce((s,w,i)=>s+w*a1[i],0) + net.b2[j]);
+  const a2 = z2.map(relu);
+  // Layer 3 (linear output — raw scores per direction)
+  const z3 = net.W3.map((row,j) => row.reduce((s,w,i)=>s+w*a2[i],0) + net.b3[j]);
+  net._cache = {inp, z1, a1, z2, a2, z3};
+  return z3; // [up, right, down, left]
+}
+
+function mlpBackprop(net, outputIdx, reward) {
+  // reward: +1 got closer, -1 got further, 0 neutral
+  const {inp,z1,a1,z2,a2,z3} = net._cache;
+  if(!inp) return;
+
+  // dLoss/dz3: we treat it as MSE-like gradient on the chosen output only
+  const dz3 = z3.map((_,i) => i===outputIdx ? -reward : 0);
+
+  // Grad W3, b3
+  for(let j=0;j<4;j++){
+    net.b3[j] -= MLP_LR * dz3[j];
+    for(let i=0;i<8;i++) net.W3[j][i] -= MLP_LR * dz3[j] * a2[i];
+  }
+
+  // Backprop into layer 2
+  const da2 = Array(8).fill(0);
+  for(let i=0;i<8;i++) for(let j=0;j<4;j++) da2[i] += dz3[j]*net.W3[j][i];
+  const dz2 = da2.map((d,i)=>d*reluD(z2[i]));
+
+  for(let j=0;j<8;j++){
+    net.b2[j] -= MLP_LR * dz2[j];
+    for(let i=0;i<12;i++) net.W2[j][i] -= MLP_LR * dz2[j] * a1[i];
+  }
+
+  // Backprop into layer 1
+  const da1 = Array(12).fill(0);
+  for(let i=0;i<12;i++) for(let j=0;j<8;j++) da1[i] += dz2[j]*net.W2[j][i];
+  const dz1 = da1.map((d,i)=>d*reluD(z1[i]));
+
+  for(let j=0;j<12;j++){
+    net.b1[j] -= MLP_LR * dz1[j];
+    for(let i=0;i<8;i++) net.W1[j][i] -= MLP_LR * dz1[j] * inp[i];
+  }
+}
+
+// Build normalised input vector for the MLP
+// Inputs (8): normPx, normPy, normAx, normAy, velDx, velDy, normDist, nearbyCount
+function mlpInputs(player, animal, lastH, gridSize) {
+  const {dx:vx,dy:vy} = avgVelocity(lastH);
+  const dist = Math.abs(animal.x-player.x)+Math.abs(animal.y-player.y);
+  const nearby = (state.animals||[]).filter(a=>!a.dead&&a!==animal&&
+    Math.abs(a.x-animal.x)+Math.abs(a.y-animal.y)<5).length;
+  const g = gridSize-1;
+  return [
+    player.x/g,  player.y/g,
+    animal.x/g,  animal.y/g,
+    clamp(vx,-1,1)*0.5+0.5,  clamp(vy,-1,1)*0.5+0.5,
+    clamp(dist/(g*0.5),0,1),
+    Math.min(nearby,4)/4,
+  ];
+}
+
+// Direction index → [dx,dy]
+const DIR4 = [[0,-1],[1,0],[0,1],[-1,0]]; // up right down left
+
+// avgVelocity and predictTarget kept below for use by MLP inputs
+function avgVelocity(hist){
+  if(hist.length<2)return{dx:0,dy:0};
+  let dx=0,dy=0;
+  for(let i=1;i<hist.length;i++){dx+=hist[i].x-hist[i-1].x;dy+=hist[i].y-hist[i-1].y;}
+  return{dx:dx/(hist.length-1),dy:dy/(hist.length-1)};
+}
+
+// Intercept point: project player ahead by `steps`, clamped to open floor
+function predictTarget(maze,player,hist,steps,size){
+  const{dx,dy}=avgVelocity(hist);
+  if(dx===0&&dy===0)return{x:player.x,y:player.y};
+  const len=Math.sqrt(dx*dx+dy*dy)||1;
+  const nx=Math.round(player.x+(dx/len)*steps);
+  const ny=Math.round(player.y+(dy/len)*steps);
+  const cx=clamp(nx,1,size-2),cy=clamp(ny,1,size-2);
+  return maze[cy]?.[cx]!==WALL?{x:cx,y:cy}:{x:player.x,y:player.y};
+}
+
+// Encircle offsets: 8 compass approach vectors, scaled by radius
+const ENCIRCLE_OFFSETS=[
+  {dx:0,dy:-5},{dx:4,dy:-4},{dx:5,dy:0},{dx:4,dy:4},
+  {dx:0,dy:5},{dx:-4,dy:4},{dx:-5,dy:0},{dx:-4,dy:-4},
+];
+
+// ════════════════════════════════════════════════════════════
+//  SPAWN ANIMALS
+// ════════════════════════════════════════════════════════════
+function spawnAnimals(grid,playerPos,trapsList,size){
+  const count=animalCount();const spd=animalSpeed();
+  const trapSet=new Set(trapsList.map(t=>`${t.x},${t.y}`));
+  const empties=[];
+  for(let y=0;y<size;y++)
+    for(let x=0;x<size;x++)
+      if(grid[y][x]===EMPTY&&Math.abs(x-playerPos.x)+Math.abs(y-playerPos.y)>10&&!trapSet.has(`${x},${y}`))
+        empties.push({x,y});
+  shuffle(empties);
+  const animals=[];
+  for(let i=0;i<Math.min(count,empties.length);i++){
+    animals.push({
+      x:empties[i].x,y:empties[i].y,
+      type:ANIMAL_TYPES[i%ANIMAL_TYPES.length],
+      path:[],moveTimer:0,moveDelay:spd,
+      state:'hunt',waitTimer:0,waitDuration:0,
+      pounceTimer:0,
+      posHistory:[],
+      lastPlayerPos:null,
+      animOffset:Math.random()*Math.PI*2,
+      role:i<2?'flanker':'chaser',dead:false,
+      encircleSlot:i,
+      lastRecomputePos:null,
+      // Each animal gets its own MLP — they learn independently
+      mlp: mlpCreate(),
+      _lastDist: null,   // distance before last move, for reward
+      _lastDirIdx: null, // direction chosen last move, for backprop
+    });
+  }
+  return animals;
+}
+
+// ════════════════════════════════════════════════════════════
+//  AI UPDATE
+// ════════════════════════════════════════════════════════════
+function updateAnimals(dt){
+  const{maze,player,animals,gridSize}=state;
+  const aggr=animalAggression();
+  const diff=getDiff();
+
+  // Update shared player history
+  const lastH=state._playerHistory||(state._playerHistory=[]);
+  const lastEntry=lastH[lastH.length-1];
+  if(!lastEntry||lastEntry.x!==player.x||lastEntry.y!==player.y){
+    lastH.push({x:player.x,y:player.y});
+    if(lastH.length>8)lastH.shift();
+  }
+
+  state.animals=state.animals.filter(a=>!a.dead);
+
+  animals.forEach((a,i)=>{
+    if(a.dead)return;
+    a.moveTimer+=dt;
+    const pDist=Math.abs(a.x-player.x)+Math.abs(a.y-player.y);
+
+    // ── Backprop on last move ──────────────────────────────
+    // Reward: +1 if we got closer, -1 if further, 0 if same
+    if(a._lastDirIdx!==null && a._lastDist!==null){
+      const reward = pDist < a._lastDist ? 1 : pDist > a._lastDist ? -1 : 0;
+      mlpBackprop(a.mlp, a._lastDirIdx, reward);
+    }
+    a._lastDist = pDist;
+
+    // ── Pounce cooldown ────────────────────────────────────
+    if(a.pounceTimer>0)a.pounceTimer-=dt;
+
+    if(a.state==='hunt'){
+      const pounceCooldown=12-diff*9;
+      const canPounce=a.pounceTimer<=0&&pDist>5;
+      const waitChance=canPounce?0.007:0;
+      if(Math.random()<waitChance){
+        a.state='wait';
+        a.waitDuration=1.5+Math.random()*2.5-diff*1.5;
+        a.waitTimer=0;
+        a.lastPlayerPos={...player};
+      }
+
+      if(a.moveTimer>=a.moveDelay){
+        a.moveTimer=0;
+
+        // ── MLP picks the best valid direction ─────────────
+        const inp=mlpInputs(player,a,lastH,gridSize);
+        const scores=mlpForward(a.mlp,inp);
+
+        // Build list of valid moves (open floor tiles)
+        const valid=DIR4.map(([dx,dy],idx)=>{
+          const nx=a.x+dx,ny=a.y+dy;
+          const ok=nx>=0&&ny>=0&&nx<gridSize&&ny<gridSize&&maze[ny][nx]!==WALL;
+          return{idx,dx,dy,score:ok?scores[idx]:-Infinity};
+        }).filter(d=>d.score>-Infinity);
+
+        // At low difficulty, blend MLP with the classical intercept path
+        // so the animal isn't completely random while the network is cold.
+        // At high difficulty, trust the MLP more.
+        const useMLP = Math.random() < (0.3 + diff*0.7);
+
+        let moved=false;
+        if(useMLP && valid.length>0){
+          // Sort by MLP score descending, pick best
+          valid.sort((a,b)=>b.score-a.score);
+          const pick=valid[0];
+          a._lastDirIdx=pick.idx;
+          a.x+=pick.dx;a.y+=pick.dy;
+          moved=true;
+        }
+
+        if(!moved){
+          // Classical fallback: pathfind to intercept
+          const lrc=a.lastRecomputePos;
+          const playerMoved=!lrc||Math.abs(player.x-lrc.x)+Math.abs(player.y-lrc.y)>=2;
+          const shouldRecompute=a.path.length===0||playerMoved||(a.path.length<3&&Math.random()<0.3);
+
+          if(shouldRecompute){
+            a.lastRecomputePos={...player};
+            let tx=player.x,ty=player.y;
+            const predSteps=Math.round(2+diff*5);
+            const predicted=predictTarget(maze,player,lastH,predSteps,gridSize);
+
+            if(a.role==='chaser'){
+              if(Math.random()<aggr){tx=predicted.x;ty=predicted.y;}
+            } else {
+              const{dx:vx,dy:vy}=avgVelocity(lastH);
+              const slot=(a.encircleSlot+Math.round(diff*2))%ENCIRCLE_OFFSETS.length;
+              const off=ENCIRCLE_OFFSETS[slot];
+              const radius=3+Math.round(diff*3);
+              const scale=radius/5;
+              const ftx=clamp(Math.round(player.x+off.dx*scale+(vx*predSteps*0.5)),1,gridSize-2);
+              const fty=clamp(Math.round(player.y+off.dy*scale+(vy*predSteps*0.5)),1,gridSize-2);
+              if(maze[fty]?.[ftx]!==WALL){tx=ftx;ty=fty;}
+              else{tx=predicted.x;ty=predicted.y;}
+            }
+            if(pDist<=3){tx=player.x;ty=player.y;}
+            const newPath=pathfind(maze,a.x,a.y,tx,ty,gridSize);
+            if(newPath.length>0)a.path=newPath.slice(0,16);
+          }
+
+          if(a.path.length>0){
+            const next=a.path.shift();
+            if(maze[next.y]?.[next.x]!==WALL){
+              // Record which of DIR4 this corresponds to for backprop
+              const dx=next.x-a.x,dy=next.y-a.y;
+              a._lastDirIdx=DIR4.findIndex(([ddx,ddy])=>ddx===dx&&ddy===dy);
+              a.x=next.x;a.y=next.y;
+            }
+          } else {
+            // Wander biased toward player
+            const dirs=[[0,1],[1,0],[0,-1],[-1,0]];
+            dirs.sort((p,q)=>{
+              const da=Math.abs((a.x+p[0])-player.x)+Math.abs((a.y+p[1])-player.y);
+              const db=Math.abs((a.x+q[0])-player.x)+Math.abs((a.y+q[1])-player.y);
+              return da-db;
+            });
+            for(const[dx,dy]of dirs){
+              const nx=a.x+dx,ny=a.y+dy;
+              if(nx>=0&&ny>=0&&nx<gridSize&&ny<gridSize&&maze[ny][nx]!==WALL){
+                a._lastDirIdx=DIR4.findIndex(([ddx,ddy])=>ddx===dx&&ddy===dy);
+                a.x=nx;a.y=ny;break;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      // WAIT state
+      a.waitTimer+=dt;
+      if(a.waitTimer>=a.waitDuration){
+        a.state='hunt';
+        const obsSteps=Math.round(3+diff*6);
+        const intercept=predictTarget(maze,player,lastH,obsSteps,gridSize);
+        a.path=pathfind(maze,a.x,a.y,intercept.x,intercept.y,gridSize).slice(0,16);
+        a.lastRecomputePos={...player};
+        a.pounceTimer=12-diff*9;
+      }
+    }
+
+    // Collision
+    if(a.x===player.x&&a.y===player.y&&!state.invincible){
+      if(state.swordReady){
+        a.dead=true;state.swordReady=false;showSwordNotice("Sword: animal slain!");
+      } else {
+        takeDamage(25);
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+//  BOUND UPDATE
+// ═══════════════════════════════════════════════════════
+function updateBound(dt){
+  if(state.bound){
+    state.boundTimer-=dt;
+    if(state.boundTimer<=0){state.bound=false;showTrapNotice('🌿 Freed from vines!');}
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  INPUT
+// ═══════════════════════════════════════════════════════
+window.addEventListener('keydown',e=>{
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
+  if(!state.running)return;
+  if(state.bound)return; // can't move while bound
+  const dm={
+    'ArrowUp':[0,-1],'w':[0,-1],'W':[0,-1],
+    'ArrowDown':[0,1],'s':[0,1],'S':[0,1],
+    'ArrowLeft':[-1,0],'a':[-1,0],'A':[-1,0],
+    'ArrowRight':[1,0],'d':[1,0],'D':[1,0],
+  };
+  const dir=dm[e.key];
+  if(!dir)return;
+
+  const nx=state.player.x+dir[0],ny=state.player.y+dir[1];
+  const tile=state.maze[ny]?.[nx];
+  if(tile===undefined||tile===WALL)return;
+
+  // Check for log trap (costs 2 stamina)
+  const targetTrap=state.traps.find(t=>t.x===nx&&t.y===ny&&t.active&&t.type===TRAP_LOG);
+  const cost=targetTrap?2:1;
+  if(state.stamina<cost){showTrapNotice(cost===2?'⚠ Need 2 stamina to cross the log!':'⚠ No stamina left! Rest to recover.');return;}
+
+  if(!useStamina(cost))return;
+
+  state.player.facing=dir[0]>0?'r':dir[0]<0?'l':dir[1]>0?'d':'u';
+  state.player.x=nx;state.player.y=ny;
+  state.moved=true;
+
+  // Check traps on landing
+  const trap=state.traps.find(t=>t.x===nx&&t.y===ny&&t.active);
+  if(trap){
+    if(trap.type===TRAP_VINE){
+      trap.active=false;state.bound=true;state.boundTimer=2;
+      showTrapNotice('🌿 Caught in vines! Bound for 2s...');
+    } else if(trap.type===TRAP_SPIKE){
+      trap.active=false;takeDamage(20);
+      showTrapNotice('🩸 Floor spikes! -20 HP');
+    } else if(trap.type===TRAP_LOG){
+      // log doesn't deactivate, just cost stamina (already paid)
+      showTrapNotice('🪵 Crossed the log — cost 2 stamina');
+    }
+  }
+
+  // Pick up sword
+  if(state.sword&&nx===state.sword.x&&ny===state.sword.y){
+    state.hasSword=true;state.swordReady=true;state.sword=null;
+    showSwordNotice('⚔ Sword picked up! Next animal you touch will be slain!');
+  }
+
+  if(tile===EXIT)onEscape();
+});
+
+// ═══════════════════════════════════════════════════════
+//  SPRITE DRAWING  (all pixel-art, scaled to T)
+// ═══════════════════════════════════════════════════════
+function drawExplorer(cx,cy,T,bob,facing,blink,hasSword,swordReady){
+  if(blink)return;
+  ctx.save();
+  const flip=facing==='l';
+  if(flip){ctx.translate(cx+T,cy);ctx.scale(-1,1);}else ctx.translate(cx,cy);
+  const b=bob;
+  // Boots
+  ctx.fillStyle='#2a1200';ctx.fillRect(T*.18,T*.82+b,T*.25,T*.16);ctx.fillRect(T*.55,T*.82+b,T*.25,T*.16);
+  ctx.fillStyle='#4a2200';ctx.fillRect(T*.18,T*.82+b,T*.25,T*.04);
+  // Trousers
+  ctx.fillStyle='#8a7a3a';ctx.fillRect(T*.2,T*.62+b,T*.26,T*.24);ctx.fillRect(T*.54,T*.62+b,T*.26,T*.24);
+  // Belt
+  ctx.fillStyle='#2a1a00';ctx.fillRect(T*.18,T*.60+b,T*.62,T*.05);
+  ctx.fillStyle='#ccaa00';ctx.fillRect(T*.44,T*.59+b,T*.12,T*.07);
+  // Shirt
+  ctx.fillStyle='#4a6a22';ctx.fillRect(T*.15,T*.32+b,T*.68,T*.32);
+  ctx.fillStyle='#3a5a12';ctx.fillRect(T*.62,T*.38+b,T*.14,T*.10);
+  // Arms
+  ctx.fillStyle='#4a6a22';ctx.fillRect(T*.02,T*.33+b,T*.15,T*.26);ctx.fillRect(T*.82,T*.33+b,T*.15,T*.26);
+  // Hands
+  ctx.fillStyle='#cc9966';ctx.fillRect(T*.02,T*.57+b,T*.14,T*.10);ctx.fillRect(T*.83,T*.57+b,T*.14,T*.10);
+  // Neck
+  ctx.fillStyle='#cc9966';ctx.fillRect(T*.38,T*.24+b,T*.22,T*.10);
+  // Head
+  ctx.fillStyle='#cc9966';ctx.fillRect(T*.22,T*.06+b,T*.54,T*.22);
+  ctx.fillRect(T*.17,T*.10+b,T*.07,T*.10);ctx.fillRect(T*.75,T*.10+b,T*.07,T*.10);
+  // Hat brim
+  ctx.fillStyle='#a87820';ctx.fillRect(T*.10,T*.02+b,T*.78,T*.06);
+  ctx.fillStyle='#c89a30';ctx.fillRect(T*.22,T*.02+b,T*.54,T*.06);
+  // Hat crown
+  ctx.fillStyle='#906010';ctx.fillRect(T*.24,T*-.04+b,T*.50,T*.08);
+  ctx.fillStyle='#5a3a00';ctx.fillRect(T*.24,T*.02+b,T*.50,T*.02);
+  // Eyes
+  ctx.fillStyle='#fff';ctx.fillRect(T*.30,T*.10+b,T*.12,T*.09);ctx.fillRect(T*.57,T*.10+b,T*.12,T*.09);
+  ctx.fillStyle='#1a1100';ctx.fillRect(T*.33,T*.12+b,T*.06,T*.06);ctx.fillRect(T*.60,T*.12+b,T*.06,T*.06);
+  // Mouth
+  ctx.fillStyle='#883322';ctx.fillRect(T*.38,T*.20+b,T*.06,T*.03);ctx.fillRect(T*.53,T*.20+b,T*.06,T*.03);
+  // Backpack
+  ctx.fillStyle='#6a4a18';ctx.fillRect(T*.76,T*.34+b,T*.12,T*.26);
+  ctx.fillStyle='#4a2a08';ctx.fillRect(T*.78,T*.36+b,T*.08,T*.20);
+  // Sword (if held)
+  if(hasSword){
+    // sword arm — left arm
+    ctx.fillStyle=swordReady?'#88ddff':'#aaaaaa';
+    ctx.fillRect(T*-.08,T*.38+b,T*.14,T*.04); // blade horizontal
+    ctx.fillRect(T*-.10,T*.34+b,T*.04,T*.12); // crossguard
+    ctx.fillStyle=swordReady?'#44aadd':'#666666';
+    ctx.fillRect(T*-.06,T*.36+b,T*.16,T*.02); // shine
+    if(swordReady){
+      ctx.fillStyle='rgba(100,200,255,0.5)';
+      ctx.fillRect(T*-.14,T*.30+b,T*.20,T*.18);
+    }
+  }
+  ctx.restore();
+}
+
+function drawTiger(ax,ay,T,bob,waiting,animT){
+  ctx.save();ctx.translate(ax,ay);const b=bob;
+  // Tail
+  ctx.fillStyle='#d07520';ctx.fillRect(T*.78,T*.55+b,T*.18,T*.08);ctx.fillRect(T*.90,T*.46+b,T*.08,T*.14);
+  ctx.fillStyle='#1a1a1a';ctx.fillRect(T*.80,T*.55+b,T*.04,T*.08);ctx.fillRect(T*.91,T*.48+b,T*.04,T*.08);
+  // Body
+  ctx.fillStyle='#d07520';ctx.fillRect(T*.12,T*.40+b,T*.72,T*.42);
+  ctx.fillStyle='#e8aa70';ctx.fillRect(T*.22,T*.48+b,T*.50,T*.28);
+  ctx.fillStyle='#1a1a1a';for(let s=0;s<3;s++)ctx.fillRect(T*(.22+s*.18),T*.40+b,T*.06,T*.20);
+  // Head
+  ctx.fillStyle='#d07520';ctx.fillRect(T*.20,T*.10+b,T*.55,T*.35);
+  ctx.fillStyle='#e8aa70';ctx.fillRect(T*.26,T*.22+b,T*.20,T*.18);ctx.fillRect(T*.52,T*.22+b,T*.20,T*.18);
+  // Ears
+  ctx.fillStyle='#d07520';ctx.fillRect(T*.18,T*.04+b,T*.14,T*.12);ctx.fillRect(T*.66,T*.04+b,T*.14,T*.12);
+  ctx.fillStyle='#1a1a1a';ctx.fillRect(T*.21,T*.06+b,T*.08,T*.07);ctx.fillRect(T*.69,T*.06+b,T*.08,T*.07);
+  // Eyes
+  ctx.fillStyle='#ffee20';ctx.fillRect(T*.27,T*.13+b,T*.13,T*.10);ctx.fillRect(T*.58,T*.13+b,T*.13,T*.10);
+  ctx.fillStyle='#1a1a1a';ctx.fillRect(T*.31,T*.15+b,T*.06,T*.07);ctx.fillRect(T*.62,T*.15+b,T*.06,T*.07);
+  ctx.fillStyle='#cc3322';ctx.fillRect(T*.43,T*.24+b,T*.12,T*.07);
+  ctx.fillStyle='#eeeeee';ctx.fillRect(T*.10,T*.25+b,T*.15,T*.02);ctx.fillRect(T*.73,T*.25+b,T*.15,T*.02);ctx.fillRect(T*.10,T*.30+b,T*.12,T*.02);ctx.fillRect(T*.76,T*.30+b,T*.12,T*.02);
+  // Legs
+  const loff=waiting?0:Math.sin(animT)*3;
+  ctx.fillStyle='#b86010';ctx.fillRect(T*.14,T*.76+b,T*.18,T*.18+loff);ctx.fillRect(T*.36,T*.76+b,T*.18,T*.18-loff);ctx.fillRect(T*.58,T*.76+b,T*.18,T*.18+loff);
+  if(waiting)drawWaitBubbles(T,animT);ctx.restore();
+}
+
+function drawLion(ax,ay,T,bob,waiting,animT){
+  ctx.save();ctx.translate(ax,ay);const b=bob;
+  ctx.fillStyle='#c09030';ctx.fillRect(T*.78,T*.50+b,T*.18,T*.08);
+  ctx.fillStyle='#7a4818';ctx.fillRect(T*.88,T*.44+b,T*.10,T*.14);
+  ctx.fillStyle='#d4a040';ctx.fillRect(T*.12,T*.38+b,T*.68,T*.44);
+  ctx.fillStyle='#e8b858';ctx.fillRect(T*.22,T*.46+b,T*.48,T*.30);
+  // Mane
+  ctx.fillStyle='#7a3a0a';ctx.fillRect(T*.12,T*.06+b,T*.72,T*.38);
+  ctx.fillStyle='#9a5018';ctx.fillRect(T*.18,T*.10+b,T*.60,T*.28);
+  ctx.fillStyle='#d4a040';ctx.fillRect(T*.24,T*.12+b,T*.50,T*.28);
+  ctx.fillStyle='#e8b858';ctx.fillRect(T*.28,T*.22+b,T*.18,T*.14);ctx.fillRect(T*.52,T*.22+b,T*.18,T*.14);
+  ctx.fillStyle='#d4a040';ctx.fillRect(T*.18,T*.04+b,T*.12,T*.10);ctx.fillRect(T*.68,T*.04+b,T*.12,T*.10);
+  ctx.fillStyle='#ddc820';ctx.fillRect(T*.28,T*.14+b,T*.12,T*.09);ctx.fillRect(T*.58,T*.14+b,T*.12,T*.09);
+  ctx.fillStyle='#1a1a1a';ctx.fillRect(T*.31,T*.16+b,T*.06,T*.06);ctx.fillRect(T*.61,T*.16+b,T*.06,T*.06);
+  ctx.fillStyle='#cc5533';ctx.fillRect(T*.42,T*.24+b,T*.14,T*.08);
+  ctx.fillStyle='#eeeeee';ctx.fillRect(T*.06,T*.26+b,T*.16,T*.02);ctx.fillRect(T*.76,T*.26+b,T*.16,T*.02);
+  const loff=waiting?0:Math.sin(animT)*3;
+  ctx.fillStyle='#c09030';ctx.fillRect(T*.14,T*.76+b,T*.18,T*.18+loff);ctx.fillRect(T*.36,T*.76+b,T*.18,T*.18-loff);ctx.fillRect(T*.58,T*.76+b,T*.18,T*.18+loff);
+  if(waiting)drawWaitBubbles(T,animT);ctx.restore();
+}
+
+function drawCrocodile(ax,ay,T,bob,waiting,animT){
+  ctx.save();ctx.translate(ax,ay);const b=bob;
+  ctx.fillStyle='#3a6820';ctx.fillRect(T*.72,T*.50+b,T*.26,T*.14);
+  ctx.fillStyle='#2a5010';for(let i=0;i<3;i++)ctx.fillRect(T*(.73+i*.08),T*.50+b,T*.06,T*.06);
+  ctx.fillStyle='#4a7228';ctx.fillRect(T*.10,T*.36+b,T*.66,T*.46);
+  ctx.fillStyle='#3a6018';for(let i=0;i<4;i++)ctx.fillRect(T*(.12+i*.16),T*.42+b,T*.12,T*.08);
+  ctx.fillStyle='#a8b858';ctx.fillRect(T*.20,T*.50+b,T*.44,T*.26);
+  ctx.fillStyle='#4a7228';ctx.fillRect(T*.10,T*.08+b,T*.62,T*.30);ctx.fillRect(T*.06,T*.16+b,T*.20,T*.20);
+  ctx.fillStyle='#eeeeee';for(let t=0;t<4;t++)ctx.fillRect(T*(.07+t*.04),T*.34+b,T*.02,T*.06);
+  ctx.fillStyle='#ffee20';ctx.fillRect(T*.38,T*.06+b,T*.12,T*.10);ctx.fillRect(T*.54,T*.06+b,T*.12,T*.10);
+  ctx.fillStyle='#1a1a1a';ctx.fillRect(T*.41,T*.09+b,T*.06,T*.05);ctx.fillRect(T*.57,T*.09+b,T*.06,T*.05);
+  ctx.fillStyle='#2a5010';ctx.fillRect(T*.08,T*.18+b,T*.04,T*.04);ctx.fillRect(T*.16,T*.18+b,T*.04,T*.04);
+  const loff=waiting?0:Math.sin(animT)*2;
+  ctx.fillStyle='#3a6018';ctx.fillRect(T*.12,T*.76+b,T*.16,T*.14+loff);ctx.fillRect(T*.32,T*.76+b,T*.16,T*.14-loff);ctx.fillRect(T*.52,T*.76+b,T*.16,T*.14+loff);
+  ctx.fillStyle='#1a1a0a';ctx.fillRect(T*.12,T*.88+b,T*.04,T*.04);ctx.fillRect(T*.22,T*.88+b,T*.04,T*.04);
+  if(waiting)drawWaitBubbles(T,animT);ctx.restore();
+}
+
+function drawBoar(ax,ay,T,bob,waiting,animT){
+  ctx.save();ctx.translate(ax,ay);const b=bob;
+  ctx.fillStyle='#524238';ctx.fillRect(T*.10,T*.36+b,T*.72,T*.46);
+  ctx.fillStyle='#322818';for(let i=0;i<6;i++)ctx.fillRect(T*(.14+i*.11),T*.32+b,T*.06,T*.08);
+  ctx.fillStyle='#726250';ctx.fillRect(T*.22,T*.50+b,T*.44,T*.24);
+  ctx.fillStyle='#524238';ctx.fillRect(T*.08,T*.12+b,T*.54,T*.28);
+  ctx.fillStyle='#6e5240';ctx.fillRect(T*.06,T*.22+b,T*.20,T*.18);
+  ctx.fillStyle='#321e10';ctx.fillRect(T*.09,T*.25+b,T*.06,T*.06);ctx.fillRect(T*.16,T*.25+b,T*.06,T*.06);
+  ctx.fillStyle='#e8e870';ctx.fillRect(T*.04,T*.32+b,T*.12,T*.05);ctx.fillRect(T*.04,T*.36+b,T*.08,T*.05);
+  ctx.fillStyle='#cc2200';ctx.fillRect(T*.30,T*.15+b,T*.10,T*.09);ctx.fillRect(T*.48,T*.15+b,T*.10,T*.09);
+  ctx.fillStyle='#1a1a1a';ctx.fillRect(T*.33,T*.17+b,T*.05,T*.05);ctx.fillRect(T*.51,T*.17+b,T*.05,T*.05);
+  ctx.fillStyle='#3e3028';ctx.fillRect(T*.22,T*.06+b,T*.12,T*.12);ctx.fillRect(T*.50,T*.06+b,T*.12,T*.12);
+  const loff=waiting?0:Math.sin(animT)*3;
+  ctx.fillStyle='#3e3028';ctx.fillRect(T*.14,T*.76+b,T*.16,T*.18+loff);ctx.fillRect(T*.34,T*.76+b,T*.16,T*.18-loff);ctx.fillRect(T*.54,T*.76+b,T*.16,T*.18+loff);
+  if(waiting)drawWaitBubbles(T,animT);ctx.restore();
+}
+
+function drawSnake(ax,ay,T,bob,waiting,animT){
+  ctx.save();ctx.translate(ax,ay);const b=bob;const wave=Math.sin(animT)*4;
+  ctx.fillStyle='#206020';ctx.fillRect(T*.20,T*.60+b,T*.60,T*.20);
+  ctx.fillStyle='#185018';for(let i=0;i<5;i++)ctx.fillRect(T*(.22+i*.12),T*.62+b,T*.08,T*.16);
+  ctx.fillStyle='#206020';ctx.fillRect(T*.10+wave*0.3,T*.38+b,T*.55,T*.26);ctx.fillRect(T*.30-wave*0.3,T*.16+b,T*.50,T*.26);
+  ctx.fillStyle='#a0c038';ctx.fillRect(T*.22,T*.62+b,T*.44,T*.12);ctx.fillRect(T*.16+wave*0.3,T*.42+b,T*.38,T*.12);ctx.fillRect(T*.34-wave*0.3,T*.20+b,T*.34,T*.12);
+  ctx.fillStyle='#287828';ctx.fillRect(T*.56-wave*0.3,T*.10+b,T*.28,T*.20);
+  ctx.fillStyle='#ff2020';ctx.fillRect(T*.80-wave*0.3,T*.16+b,T*.10,T*.03);ctx.fillRect(T*.86-wave*0.3,T*.13+b,T*.03,T*.05);ctx.fillRect(T*.86-wave*0.3,T*.20+b,T*.03,T*.05);
+  ctx.fillStyle='#ffdd20';ctx.fillRect(T*.60-wave*0.3,T*.11+b,T*.08,T*.07);ctx.fillRect(T*.72-wave*0.3,T*.11+b,T*.08,T*.07);
+  ctx.fillStyle='#1a1a1a';ctx.fillRect(T*.62-wave*0.3,T*.13+b,T*.04,T*.04);ctx.fillRect(T*.74-wave*0.3,T*.13+b,T*.04,T*.04);
+  if(waiting)drawWaitBubbles(T,animT);ctx.restore();
+}
+
+function drawWaitBubbles(T,animT){
+  const dot=Math.floor(animT*1.5)%4;
+  ctx.fillStyle='rgba(255,220,50,0.9)';
+  for(let d=0;d<3;d++)if(dot>d)ctx.fillRect(T*(0.28+d*0.18),T*-0.22,T*.1,T*.1);
+}
+
+const animalDrawers={tiger:drawTiger,lion:drawLion,crocodile:drawCrocodile,boar:drawBoar,snake:drawSnake};
+
+// ─── Trap Sprites ───────────────────────────────────────
+function drawTrapLog(px,py,T,animT){
+  // Log: two thick brown cylinders crossing diagonally
+  ctx.fillStyle='#8a5a1a';
+  ctx.fillRect(px+T*.08,py+T*.35,T*.84,T*.22);
+  // wood grain rings
+  ctx.fillStyle='#6a3a0a';
+  for(let i=0;i<4;i++){ctx.fillRect(px+T*(.16+i*.18),py+T*.35,T*.04,T*.22);}
+  // end caps
+  ctx.fillStyle='#aa7030';ctx.fillRect(px+T*.08,py+T*.35,T*.08,T*.22);ctx.fillRect(px+T*.84,py+T*.35,T*.08,T*.22);
+  // second smaller log underneath at angle
+  ctx.fillStyle='#7a4a14';ctx.fillRect(px+T*.05,py+T*.56,T*.88,T*.14);
+  ctx.fillStyle='#5a3008';for(let i=0;i<3;i++)ctx.fillRect(px+T*(.14+i*.24),py+T*.56,T*.04,T*.14);
+  // warning chevrons
+  ctx.fillStyle='rgba(255,180,0,0.55)';
+  ctx.fillRect(px+T*.30,py+T*.16,T*.08,T*.08);ctx.fillRect(px+T*.56,py+T*.16,T*.08,T*.08);
+  ctx.fillStyle='rgba(0,0,0,0.4)';
+  ctx.fillRect(px+T*.34,py+T*.18,T*.04,T*.04);ctx.fillRect(px+T*.60,py+T*.18,T*.04,T*.04);
+}
+
+function drawTrapVine(px,py,T,animT){
+  const sw=Math.sin(animT*2)*1.5;
+  // Ground layer
+  ctx.fillStyle='#3a7a1a';ctx.fillRect(px+T*.10,py+T*.70,T*.80,T*.18);
+  // Vine loops
+  ctx.fillStyle='#2a6a0a';
+  ctx.fillRect(px+T*.15+sw,py+T*.40,T*.06,T*.38);
+  ctx.fillRect(px+T*.35+sw,py+T*.38,T*.06,T*.36);
+  ctx.fillRect(px+T*.55-sw,py+T*.42,T*.06,T*.32);
+  ctx.fillRect(px+T*.72-sw,py+T*.36,T*.06,T*.38);
+  // loops top
+  ctx.fillStyle='#38aa18';
+  ctx.fillRect(px+T*.12+sw,py+T*.34,T*.12,T*.10);
+  ctx.fillRect(px+T*.32+sw,py+T*.30,T*.14,T*.12);
+  ctx.fillRect(px+T*.52-sw,py+T*.35,T*.12,T*.10);
+  ctx.fillRect(px+T*.70-sw,py+T*.28,T*.14,T*.12);
+  // leaves
+  ctx.fillStyle='#55cc22';
+  ctx.fillRect(px+T*.10+sw,py+T*.26,T*.10,T*.10);
+  ctx.fillRect(px+T*.34+sw,py+T*.20,T*.12,T*.10);
+  ctx.fillRect(px+T*.56-sw,py+T*.27,T*.10,T*.10);
+  ctx.fillRect(px+T*.72-sw,py+T*.18,T*.12,T*.10);
+  // glowing warning
+  ctx.fillStyle='rgba(80,255,80,0.25)';ctx.fillRect(px,py,T,T);
+}
+
+function drawTrapSpike(px,py,T,animT){
+  // Stone base
+  ctx.fillStyle='#606060';ctx.fillRect(px+T*.08,py+T*.68,T*.84,T*.20);
+  ctx.fillStyle='#484848';ctx.fillRect(px+T*.10,py+T*.72,T*.80,T*.12);
+  // Spikes (5)
+  ctx.fillStyle='#c8c8c8';
+  const spikeX=[0.14,0.27,0.40,0.53,0.66,0.79];
+  for(const sx of spikeX){
+    // spike triangle (use thin rect for pixel-art)
+    ctx.fillRect(px+T*(sx+0.04),py+T*.30,T*.04,T*.40);
+    ctx.fillRect(px+T*(sx+0.03),py+T*.34,T*.06,T*.34);
+    ctx.fillRect(px+T*(sx+0.02),py+T*.40,T*.08,T*.28);
+    // tip highlight
+    ctx.fillStyle='#f0f0f0';ctx.fillRect(px+T*(sx+0.05),py+T*.28,T*.02,T*.06);
+    ctx.fillStyle='#c8c8c8';
+  }
+  // Blood stain (warning)
+  ctx.fillStyle='rgba(180,20,20,0.50)';
+  ctx.fillRect(px+T*.30,py+T*.60,T*.08,T*.10);ctx.fillRect(px+T*.56,py+T*.58,T*.06,T*.12);
+  // Glow
+  ctx.fillStyle='rgba(255,50,50,0.15)';ctx.fillRect(px,py,T,T);
+}
+
+function drawSwordPickup(px,py,T,animT){
+  const bob=Math.sin(animT*2)*2;
+  // Glow
+  ctx.fillStyle='rgba(100,200,255,0.3)';ctx.fillRect(px,py,T,T);
+  // Blade (pointing up-right)
+  ctx.fillStyle='#d0e8f8';ctx.fillRect(px+T*.50,py+T*.10+bob,T*.12,T*.55);
+  ctx.fillStyle='#88c8ee';ctx.fillRect(px+T*.52,py+T*.12+bob,T*.06,T*.50);
+  // Crossguard
+  ctx.fillStyle='#c8a820';ctx.fillRect(px+T*.30,py+T*.58+bob,T*.40,T*.08);
+  // Handle
+  ctx.fillStyle='#6a3a10';ctx.fillRect(px+T*.52,py+T*.64+bob,T*.08,T*.24);
+  // Pommel
+  ctx.fillStyle='#c8a820';ctx.fillRect(px+T*.48,py+T*.85+bob,T*.14,T*.10);
+  // Sparkle
+  if(Math.sin(animT*3)>0.5){
+    ctx.fillStyle='rgba(200,240,255,0.9)';
+    ctx.fillRect(px+T*.48,py+T*.06+bob,T*.06,T*.06);
+    ctx.fillRect(px+T*.58,py+T*.04+bob,T*.04,T*.04);
+  }
+}
+
+// ─── Tile Rendering ─────────────────────────────────────
+function drawGrassTile(px,py,T,x,y){
+  // Bright warm grass for path — easy on eyes, high contrast vs trees
+  const shade=(x+y)%2===0?'#6aba3a':'#62ae32';
+  ctx.fillStyle=shade;ctx.fillRect(px,py,T,T);
+  // Subtle flower/tuft details
+  if((x*7+y*3)%13===0){
+    ctx.fillStyle='#7ad04a';ctx.fillRect(px+T*.18,py+T*.28,T*.07,T*.14);ctx.fillRect(px+T*.52,py+T*.54,T*.07,T*.12);
+    ctx.fillStyle='#ffd050';ctx.fillRect(px+T*.16,py+T*.22,T*.10,T*.08);
+  } else if((x*5+y*9)%17===0){
+    ctx.fillStyle='#88d858';ctx.fillRect(px+T*.60,py+T*.22,T*.07,T*.16);
+    ctx.fillStyle='#ffaaaa';ctx.fillRect(px+T*.58,py+T*.16,T*.10,T*.08);
+  }
+}
+
+function drawTreeTile(px,py,T,x,y){
+  // Dark forest floor
+  ctx.fillStyle='#1e3a10';ctx.fillRect(px,py,T,T);
+  // Trunk
+  ctx.fillStyle='#7a4a10';ctx.fillRect(px+T*.40,py+T*.55,T*.20,T*.42);
+  ctx.fillStyle='#5a3208';ctx.fillRect(px+T*.28,py+T*.78,T*.12,T*.18);ctx.fillRect(px+T*.60,py+T*.78,T*.12,T*.18);
+  // Canopy layers (dark green — high contrast vs bright path)
+  ctx.fillStyle='#1e5a10';ctx.fillRect(px+T*.08,py+T*.26,T*.82,T*.36);
+  ctx.fillStyle='#267a14';ctx.fillRect(px+T*.16,py+T*.10,T*.66,T*.28);
+  ctx.fillStyle='#2e9018';ctx.fillRect(px+T*.28,py+T*.00,T*.42,T*.16);
+  // Coconuts
+  if((x*5+y*7)%11<5){
+    ctx.fillStyle='#7a4a10';ctx.fillRect(px+T*.26,py+T*.26,T*.10,T*.10);ctx.fillRect(px+T*.52,py+T*.30,T*.10,T*.10);
+  }
+}
+
+function drawRiverTile(px,py,T,x,y,animT,wallMeta,gridSize){
+  // Determine which neighbours are also river (for seamless connection)
+  function isRiver(rx,ry){
+    if(rx<0||ry<0||rx>=gridSize||ry>=gridSize)return false;
+    return wallMeta[ry][rx]===2;
+  }
+  const nN=isRiver(x,y-1),nS=isRiver(x,y+1),nW=isRiver(x-1,y),nE=isRiver(x+1,y);
+
+  // Bank/shore base — sandy colour
+  ctx.fillStyle='#c8a84a';ctx.fillRect(px,py,T,T);
+
+  // Water core — always fills center, extends toward connected sides
+  const woff=Math.sin(animT*0.9+x*0.6+y*0.4)*1.5;
+  const mx=nW?px:px+T*.18,my=nN?py:py+T*.18;
+  const mw=(nW?T*.18:0)+(nE?T*.18:0)+T*.64;
+  const mh=(nN?T*.18:0)+(nS?T*.18:0)+T*.64;
+  ctx.fillStyle='#2a7acc';ctx.fillRect(mx,my,mw,mh);
+  // Shimmer
+  ctx.fillStyle='rgba(130,200,255,0.45)';
+  ctx.fillRect(mx+T*.06+woff,my+T*.14,T*.22,T*.06);
+  ctx.fillRect(mx+T*.40-woff,my+T*.38,T*.28,T*.06);
+  ctx.fillStyle='rgba(60,130,220,0.35)';
+  ctx.fillRect(mx+T*.10+woff,my+T*.26,T*.55,T*.06);
+  // Lily pad (only if wide enough)
+  if(!nN&&!nS&&!nW&&!nE&&(x*4+y*6)%13<4){
+    ctx.fillStyle='#2a8a1a';ctx.fillRect(px+T*.34,py+T*.40,T*.26,T*.20);
+    ctx.fillStyle='#ff5577';ctx.fillRect(px+T*.40,py+T*.40,T*.10,T*.08);
+  }
+  // Bank edges (sandy borders where not connected)
+  ctx.fillStyle='#a88830';
+  if(!nN)ctx.fillRect(px,py,T,T*.06);
+  if(!nS)ctx.fillRect(px,py+T*.94,T,T*.06);
+  if(!nW)ctx.fillRect(px,py,T*.06,T);
+  if(!nE)ctx.fillRect(px+T*.94,py,T*.06,T);
+}
+
+function drawExitTile(px,py,T,pulse){
+  ctx.fillStyle='#dcc870';ctx.fillRect(px,py,T,T);
+  ctx.fillStyle='#c8b450';ctx.fillRect(px+T*.08,py+T*.08,T*.84,T*.84);
+  const glow=(Math.sin(pulse)+1)/2;
+  ctx.fillStyle=`rgba(255,${Math.floor(160+glow*80)},0,0.30)`;ctx.fillRect(px,py,T,T);
+  // Boat hull
+  ctx.fillStyle='#8a4a18';ctx.fillRect(px+T*.12,py+T*.60,T*.74,T*.20);
+  ctx.fillStyle='#6a3208';ctx.fillRect(px+T*.18,py+T*.75,T*.62,T*.10);
+  // Mast
+  ctx.fillStyle='#5a3208';ctx.fillRect(px+T*.47,py+T*.18,T*.06,T*.46);
+  // Sail
+  ctx.fillStyle='#eeeacc';ctx.fillRect(px+T*.50,py+T*.20,T*.28,T*.32);
+  ctx.fillStyle='#ddd8aa';ctx.fillRect(px+T*.52,py+T*.22,T*.22,T*.26);
+  // Flag
+  ctx.fillStyle='#ee3030';ctx.fillRect(px+T*.47,py+T*.08,T*.20,T*.12);
+  // Ripples
+  ctx.fillStyle='rgba(60,140,220,0.42)';ctx.fillRect(px+T*.04,py+T*.72,T*.10,T*.04);ctx.fillRect(px+T*.84,py+T*.72,T*.10,T*.04);
+  if(glow>0.6){ctx.fillStyle='rgba(255,255,120,0.8)';ctx.fillRect(px+T*.44,py+T*.05,T*.10,T*.04);ctx.fillRect(px+T*.46,py+T*.03,T*.06,T*.08);}
+}
+
+// ═══════════════════════════════════════════════════════
+//  GBA MENU
+// ═══════════════════════════════════════════════════════
+const menuC=document.getElementById('menuCanvas');
+const mCtx=menuC.getContext('2d');
+let menuAnim=0,menuBlinkTimer=0,menuBlink=true;
+const MENU_W=360,MENU_H=240;
+menuC.width=MENU_W;menuC.height=MENU_H;
+// Scale menu canvas CSS to match game canvas roughly
+menuC.style.width=Math.min(window.innerWidth-20,MENU_W*2)+'px';
+menuC.style.height='auto';
+
+function drawMenu(dt){
+  menuAnim+=dt;menuBlinkTimer+=dt;
+  if(menuBlinkTimer>0.55){menuBlink=!menuBlink;menuBlinkTimer=0;}
+  const m=mCtx;const W=MENU_W,H=MENU_H;
+
+  // Sky gradient (tropical sunset)
+  const sky=m.createLinearGradient(0,0,0,H*0.55);
+  sky.addColorStop(0,'#1a1050');sky.addColorStop(0.5,'#4a1880');sky.addColorStop(1,'#cc4408');
+  m.fillStyle=sky;m.fillRect(0,0,W,H*0.55);
+
+  // Stars
+  m.fillStyle='#ffffc0';
+  const stars=[[20,10],[60,18],[120,8],[180,14],[240,6],[300,12],[340,20],[80,4],[200,22],[280,9],[150,30]];
+  for(const[sx,sy]of stars){const s=Math.sin(menuAnim*1.5+sx)*0.5+0.5;m.globalAlpha=0.4+s*0.6;m.fillRect(sx,sy,2,2);}
+  m.globalAlpha=1;
+
+  // Moon
+  m.fillStyle='#fff8d0';m.fillRect(300,15,18,18);
+  m.fillStyle='#1a1050';m.fillRect(305,15,18,18); // crescent cutout
+
+  // Ocean / water horizon
+  const ocean=m.createLinearGradient(0,H*0.50,0,H*0.62);
+  ocean.addColorStop(0,'#1a5aaa');ocean.addColorStop(1,'#0a3a78');
+  m.fillStyle=ocean;m.fillRect(0,H*0.50,W,H*0.12);
+  // Ocean shimmer
+  m.fillStyle='rgba(200,230,255,0.25)';
+  const ww=Math.sin(menuAnim*1.2)*8;
+  m.fillRect(20+ww,H*0.52,60,3);m.fillRect(160-ww,H*0.54,80,3);m.fillRect(260+ww,H*0.52,50,3);
+
+  // Island silhouette
+  m.fillStyle='#1a3a08';
+  // main island body
+  m.fillRect(60,H*0.42,240,H*0.20);
+  // rolling hills
+  for(let hx=60;hx<300;hx+=4){
+    const ht=Math.sin((hx-60)*0.07+1)*12+Math.sin((hx-60)*0.03)*8;
+    m.fillRect(hx,H*0.42-ht,4,ht+4);
+  }
+  // Palm tree left
+  m.fillStyle='#4a2808';m.fillRect(95,H*0.20,6,H*0.25);
+  m.fillStyle='#1e6010';m.fillRect(72,H*0.14,28,14);m.fillRect(80,H*0.09,24,14);m.fillRect(85,H*0.04,20,12);
+  m.fillStyle='#287a18';m.fillRect(68,H*0.16,20,10);m.fillRect(100,H*0.13,22,10);
+  // Palm tree right
+  m.fillStyle='#4a2808';m.fillRect(242,H*0.24,6,H*0.20);
+  m.fillStyle='#1e6010';m.fillRect(220,H*0.18,28,14);m.fillRect(228,H*0.13,24,14);m.fillRect(233,H*0.08,20,12);
+  m.fillStyle='#287a18';m.fillRect(216,H*0.20,20,10);m.fillRect(248,H*0.16,22,10);
+  // Coconuts
+  m.fillStyle='#7a4a10';m.fillRect(88,H*0.18,7,7);m.fillRect(101,H*0.15,7,7);
+  m.fillStyle='#7a4a10';m.fillRect(234,H*0.21,7,7);m.fillRect(247,H*0.18,7,7);
+
+  // Foreground grass
+  m.fillStyle='#2a5a0a';m.fillRect(0,H*0.58,W,H*0.42);
+  // Grass tufts
+  m.fillStyle='#3a7a14';
+  for(let gx=0;gx<W;gx+=12){m.fillRect(gx,H*0.58,4,6+Math.sin(gx)*2);}
+
+  // Game logo panel (GBA style — bordered box)
+  m.fillStyle='rgba(0,0,0,0.70)';m.fillRect(55,38,250,58);
+  m.fillStyle='#3a8a1a';
+  m.fillRect(55,38,250,3);m.fillRect(55,93,250,3);m.fillRect(55,38,3,58);m.fillRect(302,38,3,58);
+  // Inner border
+  m.fillStyle='#1a4a0a';m.fillRect(59,42,242,50);
+  m.fillStyle='rgba(80,180,40,0.12)';m.fillRect(60,43,240,48);
+
+  // Title text pixel-art style (using rect draws for "chunky" letters)
+  drawPixelText(m,'SURVIVAL',82,52,3,'#88ee44');
+  drawPixelText(m,'ISLAND',100,68,3,'#ffdd44');
+
+  // Copyright line
+  m.fillStyle='#3a6a2a';m.font='8px monospace';m.fillText('© CLAUDE GAMES 2025',110,92);
+
+  // Animal silhouettes (decorative, crawling across bottom)
+  const animX=(menuAnim*18)%420-40;
+  drawMenuAnimal(m,animX,H*0.70,0); // tiger silhouette
+  drawMenuAnimal(m,animX+80,H*0.72,1); // lion
+
+  // Press start blink
+  if(menuBlink){
+    m.fillStyle='rgba(0,0,0,0.60)';m.fillRect(98,150,164,18);
+    m.fillStyle='#ccffaa';m.font='bold 11px monospace';m.fillText('PRESS  START / CLICK',104,163);
+  }
+
+  // Controls hint
+  m.fillStyle='#3a5a2a';m.font='8px monospace';m.fillText('WASD/ARROWS: MOVE   FIND THE BOAT',50,192);
+  m.fillStyle='#2a4a1a';m.fillText('AVOID ANIMALS · TRAPS · ESCAPE THE ISLAND',38,202);
+
+  // Difficulty tiers
+  m.fillStyle='rgba(0,0,0,0.55)';m.fillRect(5,208,W-10,28);
+  m.fillStyle='#4a8a2a';m.font='8px monospace';m.fillText('🟢EASY → 🟡STALKED → 🟠HUNTED → 🔴DANGER → 💀DEADLY',14,222);
+  m.fillStyle='#2a5a1a';m.fillText('difficulty scales with consecutive escapes',60,232);
+}
+
+function drawMenuAnimal(m,x,y,type){
+  // Simple dark silhouette
+  m.fillStyle='rgba(10,20,10,0.7)';
+  if(type===0){// tiger shape
+    m.fillRect(x,y,28,14);m.fillRect(x+4,y-8,16,10);
+    m.fillRect(x,y+12,5,6);m.fillRect(x+10,y+12,5,7);m.fillRect(x+18,y+12,5,6);m.fillRect(x+26,y+8,8,5);
+  } else {
+    m.fillRect(x,y,26,14);m.fillRect(x+4,y-10,18,12);m.fillRect(x+6,y-14,14,8);// mane
+    m.fillRect(x,y+12,5,6);m.fillRect(x+10,y+12,5,7);m.fillRect(x+18,y+12,5,6);m.fillRect(x+24,y+8,8,5);
+  }
+}
+
+// Tiny pixel font (5×7 upper-case latin via bitmaps of essential letters)
+const PFONT={
+  'S':[[0,1,1,1,0],[1,0,0,0,0],[0,1,1,0,0],[0,0,0,1,0],[1,0,0,1,0],[0,1,1,0,0],[0,0,0,0,0]],
+  'U':[[1,0,0,0,1],[1,0,0,0,1],[1,0,0,0,1],[1,0,0,0,1],[1,0,0,0,1],[0,1,1,1,0],[0,0,0,0,0]],
+  'R':[[1,1,1,0,0],[1,0,0,1,0],[1,0,0,1,0],[1,1,1,0,0],[1,0,1,0,0],[1,0,0,1,0],[0,0,0,0,0]],
+  'V':[[1,0,0,0,1],[1,0,0,0,1],[1,0,0,0,1],[0,1,0,1,0],[0,1,0,1,0],[0,0,1,0,0],[0,0,0,0,0]],
+  'I':[[0,1,1,1,0],[0,0,1,0,0],[0,0,1,0,0],[0,0,1,0,0],[0,0,1,0,0],[0,1,1,1,0],[0,0,0,0,0]],
+  'A':[[0,1,1,1,0],[1,0,0,0,1],[1,0,0,0,1],[1,1,1,1,1],[1,0,0,0,1],[1,0,0,0,1],[0,0,0,0,0]],
+  'L':[[1,0,0,0,0],[1,0,0,0,0],[1,0,0,0,0],[1,0,0,0,0],[1,0,0,0,0],[1,1,1,1,1],[0,0,0,0,0]],
+  'N':[[1,0,0,0,1],[1,1,0,0,1],[1,0,1,0,1],[1,0,0,1,1],[1,0,0,0,1],[1,0,0,0,1],[0,0,0,0,0]],
+  'D':[[1,1,1,0,0],[1,0,0,1,0],[1,0,0,0,1],[1,0,0,0,1],[1,0,0,1,0],[1,1,1,0,0],[0,0,0,0,0]],
+};
+function drawPixelText(m,text,x,y,scale,color){
+  m.fillStyle=color;
+  let cx=x;
+  for(const ch of text){
+    const bm=PFONT[ch];
+    if(!bm){cx+=scale*6;continue;}
+    for(let row=0;row<bm.length;row++)
+      for(let col=0;col<bm[row].length;col++)
+        if(bm[row][col])m.fillRect(cx+col*scale,y+row*scale,scale,scale);
+    cx+=scale*6;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  MAIN RENDER LOOP
+// ═══════════════════════════════════════════════════════
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+let lastTime=0,exitPulse=0,playerAnim=0,animalAnim=0,riverAnim=0;
+
+function render(ts){
+  if(!lastTime)lastTime=ts;
+  const dt=Math.min((ts-lastTime)/1000,0.1);
+  lastTime=ts;
+
+  if(state.phase==='menu'){
+    drawMenu(dt);
+    requestAnimationFrame(render);return;
+  }
+
+  exitPulse+=dt*3;playerAnim+=dt*6;animalAnim+=dt*4;riverAnim+=dt*1.0;
+
+  if(state.running){
+    if(state.invincible){state.invincibleTimer-=dt;if(state.invincibleTimer<=0)state.invincible=false;}
+    updateAnimals(dt);updateBound(dt);updateStamina(dt);updateHUD();
+  }
+
+  const T=canvas._tile||20;
+  const{maze,wallMeta,player,animals,exit,gridSize,traps,sword}=state;
+  const W=canvas.width,H=canvas.height;
+
+  ctx.fillStyle='#1e3a10';ctx.fillRect(0,0,W,H);
+  if(!maze.length){requestAnimationFrame(render);return;}
+
+  // Draw tiles
+  for(let y=0;y<gridSize;y++){
+    for(let x=0;x<gridSize;x++){
+      const tile=maze[y][x];
+      const px=x*T,py=y*T;
+      if(tile===WALL){
+        const meta=wallMeta[y][x];
+        if(meta===2)drawRiverTile(px,py,T,x,y,riverAnim,wallMeta,gridSize);
+        else drawTreeTile(px,py,T,x,y);
+      } else if(tile===EXIT){
+        drawGrassTile(px,py,T,x,y);drawExitTile(px,py,T,exitPulse);
+      } else {
+        drawGrassTile(px,py,T,x,y);
+      }
+    }
+  }
+
+  // Draw traps
+  for(const trap of traps){
+    if(!trap.active)continue;
+    const px=trap.x*T,py=trap.y*T;
+    if(trap.type===TRAP_LOG)drawTrapLog(px,py,T,animalAnim);
+    else if(trap.type===TRAP_VINE)drawTrapVine(px,py,T,animalAnim);
+    else if(trap.type===TRAP_SPIKE)drawTrapSpike(px,py,T,animalAnim);
+  }
+
+  // Draw sword
+  if(sword)drawSwordPickup(sword.x*T,sword.y*T,T,animalAnim);
+
+  // Player shadow
+  const blink=state.invincible&&Math.floor(state.invincibleTimer*8)%2===0;
+  const pb=Math.sin(playerAnim)*1.5;
+  if(!blink){
+    ctx.fillStyle='rgba(0,0,0,0.25)';ctx.fillRect(player.x*T+T*.18,player.y*T+T*.88,T*.64,T*.10);
+    // Bound tint
+    if(state.bound){ctx.fillStyle='rgba(50,200,50,0.22)';ctx.fillRect(player.x*T,player.y*T,T,T);}
+    drawExplorer(player.x*T,player.y*T,T,pb,state.player.facing,false,state.hasSword,state.swordReady);
+  }
+
+  // Animals
+  state.animals.forEach(a=>{
+    if(a.dead)return;
+    const ax=a.x*T,ay=a.y*T;
+    const bob=a.state==='wait'?0:Math.sin(animalAnim+a.animOffset)*1.5;
+    ctx.fillStyle='rgba(0,0,0,0.22)';ctx.fillRect(ax+T*.14,ay+T*.90,T*.68,T*.08);
+    (animalDrawers[a.type]||drawTiger)(ax,ay,T,bob,a.state==='wait',animalAnim+a.animOffset);
+  });
+
+  requestAnimationFrame(render);
+}
+
+// ═══════════════════════════════════════════════════════
+//  MENU SCREEN
+// ═══════════════════════════════════════════════════════
+function showMenuScreen(){
+  state.phase='menu';
+  if(state.timerInterval)clearInterval(state.timerInterval);
+  state.running=false;
+  hideMsg();
+  showOverlay();
+  // Resize menu canvas to match game canvas width
+  const mw=Math.min(window.innerWidth-20,720);
+  menuC.style.width=mw+'px';
+}
+
+// Click / keypress to start from menu
+function startFromMenu(){
+  if(state.phase!=='menu')return;
+  newGame();
+  hideOverlay();
+}
+menuC.addEventListener('click',startFromMenu);
+window.addEventListener('keydown',e=>{
+  if(state.phase==='menu'&&(e.key===' '||e.key==='Enter'||e.key==='s'||e.key==='S'))startFromMenu();
+});
+window.addEventListener('resize',()=>{
+  if(state.running||state.phase==='playing')resizeCanvas();
+  menuC.style.width=Math.min(window.innerWidth-20,720)+'px';
+});
+
+// ── Bootstrap ──────────────────────────────────────────
+showMenuScreen();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
